@@ -9,6 +9,7 @@
  * restores {r4, lr} and tail-branches directly to j140_t28_fw_scan_0x3d (0x2006C69C),
  * preserving 100% stock arguments, registers, stack, return value, and updater UI.
  */
+#include "rb3_target.h"
     .syntax unified
     .cpu cortex-a9
     .arm
@@ -55,7 +56,7 @@ rb3b_cache_clean_range:
     .global j140_os_delay
     .type j140_os_delay, %function
 j140_os_delay:
-    ldr ip, =0x202D44D1
+    ldr ip, =RB3_OS_DELAY_THUMB
     bx ip
     .ltorg
     .size j140_os_delay, . - j140_os_delay

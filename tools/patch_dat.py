@@ -87,14 +87,34 @@ def build_patched(raw: bytes, patch: dict) -> tuple[bytes, str, str]:
     return out, out_md5, out_sha256
 
 
+def unverified_refusal(patch: dict, allow_unverified: bool) -> str | None:
+    """A refusal message unless the patch is hardware-verified or explicitly allowed."""
+    if patch.get("hardware_verified") is True:
+        return None
+    if allow_unverified:
+        print("WARNING: building an UNVERIFIED candidate. It has never run on this firmware; "
+              "flash it only as part of documented G1-G7 verification with a tested recovery path.",
+              file=sys.stderr)
+        return None
+    return (f"Refusing: {patch.get('id', 'this patch')} is not hardware verified "
+            f"(hardware_verified={patch.get('hardware_verified')!r}). Pass "
+            f"--allow-unverified-candidate only for G1-G7 verification.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Build IC-705 read-only backup firmware from official .dat")
     ap.add_argument("--input", "-i", type=Path, required=True, help="Unmodified official Icom .dat file")
     ap.add_argument("--patch", "-p", type=Path, required=True, help="Clean-room patch JSON (e.g. docs/patches/705J140_rb3_b5.json)")
     ap.add_argument("--output", "-o", type=Path, required=True, help="Output .dat path")
+    ap.add_argument("--allow-unverified-candidate", action="store_true",
+                    help="build a patch whose hardware_verified is false (G1-G7 testers only; "
+                         "the result has never run on that firmware)")
     args = ap.parse_args()
 
     patch = json.loads(args.patch.read_text(encoding="utf-8"))
+    refusal = unverified_refusal(patch, args.allow_unverified_candidate)
+    if refusal:
+        raise SystemExit(refusal)
     raw = args.input.read_bytes()
     out, out_md5, out_sha256 = build_patched(raw, patch)
     args.output.write_bytes(out)
