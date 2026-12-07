@@ -30,5 +30,13 @@ jobs:
       - name: Run Python & C99 host state-machine tests
         run: python3 tests/test_python_tools.py
 
+      - name: Install verifier dependency (capstone 5.x)
+        run: python3 -m pip install "capstone>=5,<6"
+
+      - name: Run port-tooling fail-closed guard tests
+        env:
+          REQUIRE_CAPSTONE: "1"
+        run: python3 tests/test_port_guards.py
+
       - name: Run Browser JS module & schema tests
         run: node tests/test_js_patcher.mjs
