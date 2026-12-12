@@ -1,6 +1,8 @@
 /*
  * rb3_backup_j140_hal.c - Real J140 Cortex-A9 Hardware Bindings (ZERO mocks!)
  * Links directly against 16 verified read-only stock J140 symbols in rb3_backup_symbols.ld.
+ * The j140_* names are the HAL's symbol contract: a candidate TARGET build
+ * (J141/E140/E141, not hardware verified) binds them to its own generated map.
  *
  * Strictly READ-ONLY on all 5 non-volatile storage targets:
  *   - IC704: SPIBSC0 XIP read-only (0x18000000..0x18FFFFFF)
@@ -10,6 +12,7 @@
  *   - IC553: 0x2006A2B0 + RSPI4 0x20069FC8 (ONLY 0x9F/0x03)
  */
 #include "rb3_backup_core.h"
+#include "rb3_target.h"
 
 /* Stock J140 ARM symbols provided by rb3_backup_symbols.ld */
 extern int32_t j140_grp_fs_open(const char *path, uint32_t flags, int32_t *out_fd, void *stat_buf);
@@ -72,7 +75,12 @@ typedef struct {
 __attribute__((section(".ncbuf"), aligned(32), used))
 static rb3b_nc_arena_t g_rb3b_nc;
 
-static const char g_j140_expected_id[16] = "Q70RBTXTFUZ0LTF2";
+static const char g_j140_expected_id[16] = RB3_APP_ID;
+#ifdef RB3_VERSION_ID
+/* Candidate targets also check the 16-byte version string that follows the
+ * App-ID (J140 and J141 share one App-ID, as do E140 and E141). */
+static const char g_expected_version[16] = RB3_VERSION_ID;
+#endif
 static const char g_sd_dev_name[] = "sd2";
 static const char g_sd_dir_prefix[] = "C:\\IC-705\\";
 
@@ -85,6 +93,13 @@ static int hal_check_j140_identity(void *ctx) {
             return -1;
         }
     }
+#ifdef RB3_VERSION_ID
+    for (i = 0u; i < 16u; ++i) {
+        if (p[16u + i] != (uint8_t)g_expected_version[i]) {
+            return -1;
+        }
+    }
+#endif
     return 0;
 }
 

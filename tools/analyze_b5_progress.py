@@ -13,6 +13,10 @@ EVENTS = {
 TARGETS=['IC704','IC705','IC706','WLAN','IC553']
 PHASES=['acquire/JEDEC begin','pass1 SD stream begin','pass1 file closed',
         'pass2 hardware read checkpoint','pass2 hardware read finished','double-read matched','target returned']
+# J140 is the hardware-verified build; the others are candidate TARGET builds.
+KNOWN_BUILD_IDS = {f"RB3-DEDICATED-BACKUP-FINAL-{t}-V5" for t in ("J140", "J141", "E140", "E141")}
+
+
 def event_label(event):
     if 100 <= event < 150:
         target, phase = divmod(event-100,10)
@@ -25,7 +29,7 @@ def inspect(directory):
         if not p.exists(): continue
         try:
             data=json.loads(p.read_text())
-            assert data['build_id']=='RB3-DEDICATED-BACKUP-FINAL-J140-V5'
+            assert data['build_id'] in KNOWN_BUILD_IDS
             assert all(type(data[k]) is int and data[k]>=0 for k in ['seq','event','offset','requested_mask'])
             data['file']=name;data['phase']=event_label(data['event']);valid.append(data)
         except (OSError,ValueError,KeyError,AssertionError) as exc:

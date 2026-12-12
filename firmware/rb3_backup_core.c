@@ -13,6 +13,7 @@
  *     (suppresses 0x2005EA44 shutdown EEPROM commit) and TX inhibit active.
  */
 #include "rb3_backup_core.h"
+#include "rb3_target.h"
 
 static uint32_t rb3b_strlen(const char *s) {
     uint32_t n = 0u;
@@ -186,7 +187,7 @@ int rb5_progress_export(const rb3b_hal_t *hal, const char *prefix,
     uint32_t p = 0u;
     int rc;
     b[0] = 0;
-    p = rb3b_append_str(b,p,sizeof(b),"{\n  \"build_id\": \"RB3-DEDICATED-BACKUP-FINAL-J140-V5\",\n  \"seq\": ");
+    p = rb3b_append_str(b,p,sizeof(b),"{\n  \"build_id\": \"" RB3_BUILD_ID "\",\n  \"seq\": ");
     p = rb3b_append_u32(b,p,sizeof(b),s->progress_seq);
     p = rb3b_append_str(b,p,sizeof(b),",\n  \"event\": ");
     p = rb3b_append_u32(b,p,sizeof(b),s->progress_event);
@@ -362,7 +363,7 @@ static rb3b_status_t rb3b_stage2_sd_selftest(const rb3b_hal_t *hal,
 {
     static const char PAYLOAD[] =
         "RB3_BACKUP_FW_SELFTEST_OK\r\n"
-        "TARGET=IC-705-JP-J140\r\n"
+        "TARGET=" RB3_TARGET_NAME "\r\n"
         "BUILD_ID=RB3-DEDICATED-BACKUP-FINAL-V5\r\n"
         "MODE=READONLY-STORAGE-ZERO-WRITE-ONESHOT\r\n";
     char path[128];
@@ -664,7 +665,7 @@ static rb3b_status_t rb3b_stage8_write_manifests(const rb3b_hal_t *hal,
     p = 0u;
     tb[0] = '\0';
     p = rb3b_append_str(tb, p, cap, "{\n");
-    p = rb3b_append_str(tb, p, cap, "  \"build_id\": \"RB3-DEDICATED-BACKUP-FINAL-J140-V5\",\n");
+    p = rb3b_append_str(tb, p, cap, "  \"build_id\": \"" RB3_BUILD_ID "\",\n");
     p = rb3b_append_str(tb, p, cap, "  \"requested_mask\": ");
     p = rb3b_append_u32(tb, p, cap, s->requested_mask);
     p = rb3b_append_str(tb, p, cap, ",\n  \"overall_status\": ");
@@ -730,7 +731,7 @@ rb3b_status_t rb4_write_completion_report(const rb3b_hal_t *hal,
     char *b = hal->nc_text_buf;
     uint32_t cap = hal->nc_text_cap, p = 0u;
     b[0] = '\0';
-    p = rb3b_append_str(b,p,cap,"{\n  \"build_id\": \"RB3-DEDICATED-BACKUP-FINAL-J140-V5\",\n  \"requested_mask\": ");
+    p = rb3b_append_str(b,p,cap,"{\n  \"build_id\": \"" RB3_BUILD_ID "\",\n  \"requested_mask\": ");
     p = rb3b_append_u32(b,p,cap,s->requested_mask);
     p = rb3b_append_str(b,p,cap,",\n  \"backup_status\": ");
     p = rb3b_append_i32(b,p,cap,s->backup_status);

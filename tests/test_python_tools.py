@@ -50,7 +50,7 @@ def test_eeprom_bijection_and_anchors() -> None:
     assert bytes.fromhex(anchors["touch_marker_0x3ff40_hex"]) == b"SX4075 V0.10-000"
 
 
-def test_c_state_machine_and_verifiers() -> None:
+def _run_state_machine(target=None):
     fw = ROOT / "firmware"
     with tempfile.TemporaryDirectory(prefix="ic705_b5_ci_") as td:
         exe = Path(td) / "state_test"
@@ -62,6 +62,7 @@ def test_c_state_machine_and_verifiers() -> None:
                 "-Wall",
                 "-Wextra",
                 "-Werror",
+                *([f"-DRB3_TARGET_{target}"] if target else []),
                 str(fw / "rb3_backup_core.c"),
                 str(fw / "rb3_backup_sha256.c"),
                 str(fw / "rb3_backup_state_test.c"),
@@ -76,6 +77,19 @@ def test_c_state_machine_and_verifiers() -> None:
         assert res["overall_ok"] is True, res
         prog = analyze_b5_progress.inspect(sd)
         assert prog["latest"]["event"] == 95 and prog["latest"]["post_restart"] is True
+        tag = target or "J140"
+        manifest = json.loads((sd / "RB3_session_manifest.json").read_text())
+        assert manifest["build_id"] == f"RB3-DEDICATED-BACKUP-FINAL-{tag}-V5"
+        assert res.get("candidate_build", False) is (target is not None)
+        selftest = (sd / "RB3_SELFTEST.TXT").read_text()
+        region = "JP" if tag[0] == "J" else "EX"
+        assert f"TARGET=IC-705-{region}-{tag}" in selftest, selftest
+
+
+def test_c_state_machine_and_verifiers() -> None:
+    _run_state_machine()                       # hardware-verified J140 default
+    for target in ("J141", "E140", "E141"):    # candidate builds: same core, own IDs
+        _run_state_machine(target)
 
 
 def test_optional_real_dat_e2e() -> None:
