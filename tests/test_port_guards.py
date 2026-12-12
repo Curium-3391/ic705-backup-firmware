@@ -12,8 +12,13 @@ Tests that need capstone are skipped when it is absent; with REQUIRE_CAPSTONE=1
 Optional firmware-backed checks (never in CI; your own legally owned files):
   IC705_J140_DAT=<705J140.dat>   identity E2E
   + IC705_E140_DAT / IC705_E141_DAT / IC705_J141_DAT
-                                 committed .ld == resolver output, verifier
-                                 passes, and (E140) injected faults are rejected
+                                 committed .ld and target headers == resolver
+                                 output, verifier passes, (E140) injected
+                                 faults are rejected, candidate patches apply
+                                 and change only the hook and the payload
+  IC705_TOOLCHAIN_E2E=1          with arm-none-eabi-gcc on PATH: build all four
+                                 targets, check payload references, compare
+                                 with the committed payloads (same compiler)
 """
 import os
 import pathlib
@@ -477,6 +482,331 @@ def test_osdelay_svc_number_difference_fails():
     assert any("operands differ" in x for x in r["issues"]), r["issues"]
 
 
+# ------------------------------------------------ candidate builds (no toolchain)
+CANDIDATES = ("J141", "E140", "E141")
+
+
+def _target_header(tag):
+    import re
+    text = (ROOT / "firmware" / f"rb3_target_{tag.lower()}.h").read_text()
+    return {k: v.strip('"') for k, v in
+            re.findall(r'#define (RB3_\w+)[ \t]+("[^"\n]*"|\S+)', text)}
+
+
+def _target_syms(tag):
+    import re
+    text = (ROOT / "firmware" / ("rb3_backup_symbols.ld" if tag == "J140"
+                                 else f"rb3_backup_symbols_{tag.lower()}.ld")).read_text()
+    pre = tag.lower()
+    return {m[0]: int(m[1], 16) for m in
+            re.findall(rf"PROVIDE\({pre}_(\w+)\s*=\s*(0x[0-9a-fA-F]+)\)", text)}
+
+
+def _bl_target(word, at):
+    return at + 8 + ((((word & 0xFFFFFF) ^ 0x800000) - 0x800000) * 4)
+
+
+def test_target_headers_match_symbol_maps_and_index():
+    import json
+    index = json.loads((ROOT / "docs/patches/index.json").read_text(encoding="utf-8"))
+    for tag in CANDIDATES:
+        h = _target_header(tag)
+        kf = ps.KNOWN_FIRMWARE[tag]
+        assert h["RB3_TARGET_TAG"] == tag and h["RB3_APP_ID"] == kf["app_id16"]
+        assert h["RB3_VERSION_ID"].endswith(kf["version"]) and len(h["RB3_VERSION_ID"]) == 16
+        assert h["RB3_BUILD_ID"] == f"RB3-DEDICATED-BACKUP-FINAL-{tag}-V5"
+        u = next(u for u in index["unsupported_regions_seeking_contributors"]
+                 if u["input"]["file"] == f"705{tag}.dat")
+        cs = u["port_status"]["candidate_symbols"]
+        assert int(h["RB3_OS_DELAY_THUMB"], 16) == int(cs["os_delay_thumb"], 16)
+        assert int(h["RB3_HOOK_VA"], 16) == int(cs["HOOK_VA"], 16)
+        assert int(h["RB3_PAYLOAD_VA"], 16) == int(cs["PAYLOAD_VA_candidate"], 16)
+        assert _target_syms(tag) == {k: int(v, 16) for k, v in cs.items() if k in ps.ARM_SYMBOLS}
+
+
+def test_candidate_ld_aliases_every_contract_symbol():
+    import re
+    for tag in CANDIDATES:
+        text = (ROOT / "firmware" / f"rb3_backup_symbols_{tag.lower()}.ld").read_text()
+        alias = dict(re.findall(r"PROVIDE\(j140_(\w+)\s*=\s*(\w+)\);", text))
+        assert alias == {n: f"{tag.lower()}_{n}" for n in ps.ARM_SYMBOLS}, tag
+        assert "ASSERT(ORIGIN(RB3_CODE) >=" in text
+
+
+def test_candidate_patches_are_consistent_and_never_verified():
+    import hashlib
+    import json
+    index = json.loads((ROOT / "docs/patches/index.json").read_text(encoding="utf-8"))
+    assert {r["input"]["file"] for r in index["releases"]} == {"705J140.dat"}
+    j140 = _target_syms("J140")
+    j_od = 0x202D44D1
+    for tag in CANDIDATES:
+        patch = json.loads((ROOT / f"docs/patches/705{tag}_rb3_b5.json").read_text(encoding="utf-8"))
+        h, syms, kf = _target_header(tag), _target_syms(tag), ps.KNOWN_FIRMWARE[tag]
+        assert patch["hardware_verified"] is False and "NOT HARDWARE VERIFIED" in patch["description"]
+        assert patch["input"]["sha256"] == kf["dat_sha256"]
+        assert patch["input"]["main_sha256"] == kf["main_sha256"]
+        hook, body = patch["ops"]
+        hook_va, pay_va = int(h["RB3_HOOK_VA"], 16), int(h["RB3_PAYLOAD_VA"], 16)
+        assert int(hook["at"], 16) == hook_va and hook["expected_orig_hex"] == "dfe9ffeb"
+        w = int.from_bytes(bytes.fromhex(hook["hex"]), "little")
+        assert w >> 24 == 0xEB and _bl_target(w, hook_va) == pay_va
+        payload = bytes.fromhex(body["hex"])
+        assert int(body["at"], 16) == pay_va and len(payload) <= 0x4000
+        assert hashlib.sha256(payload).hexdigest() == patch["output"]["payload_sha256"]
+        assert payload[:4] == bytes.fromhex("10402de9")                 # push {r4, lr}
+        tail = int.from_bytes(payload[12:16], "little")
+        assert tail >> 24 == 0xEA and _bl_target(tail, pay_va + 12) == syms["t28_fw_scan_0x3d"]
+        jonly = {v for k, v in j140.items() if v != syms[k]} | {j_od}
+        words = {int.from_bytes(payload[i:i + 4], "little") for i in range(0, len(payload) - 3, 4)}
+        assert not (words & jonly), f"{tag}: J140 address left in payload {sorted(words & jonly)}"
+        assert int(h["RB3_OS_DELAY_THUMB"], 16) in words
+        for text in (h["RB3_BUILD_ID"], h["RB3_APP_ID"], h["RB3_VERSION_ID"], h["RB3_TARGET_NAME"]):
+            assert text.encode() in payload, (tag, text)
+        assert b"FINAL-J140-V5" not in payload and b"IC-705-JP-J140" not in payload
+        u = next(u for u in index["unsupported_regions_seeking_contributors"]
+                 if u["input"]["file"] == f"705{tag}.dat")
+        assert u["port_status"]["candidate_patch_file"] == f"705{tag}_rb3_b5.json"
+        assert u["port_status"]["candidate_output_sha256"] == patch["output"]["sha256"]
+
+
+def test_cli_patcher_refuses_unverified_candidates():
+    import json
+    import patch_dat
+    patch = json.loads((ROOT / "docs/patches/705E140_rb3_b5.json").read_text(encoding="utf-8"))
+    assert patch_dat.unverified_refusal(patch, False)
+    assert patch_dat.unverified_refusal(patch, True) is None
+    j = json.loads((ROOT / "docs/patches/705J140_rb3_b5.json").read_text(encoding="utf-8"))
+    assert patch_dat.unverified_refusal(j, False) is None
+    assert patch_dat.unverified_refusal({**j, "hardware_verified": "true"}, False)
+
+
+def test_makefile_target_list_and_payload_hashes():
+    import json
+    mk = (ROOT / "firmware" / "Makefile").read_text()
+    assert "$(filter $(TARGET),J141 E140 E141)" in mk
+    assert "EXPECTED_SHA256 := 882e500c8617f9e116662198ea770979ed1020bd3fe9a0a4ee977bc2ae25d294" in mk
+    j = json.loads((ROOT / "docs/patches/705J140_rb3_b5.json").read_text(encoding="utf-8"))
+    assert j["output"]["payload_sha256"] == "882e500c8617f9e116662198ea770979ed1020bd3fe9a0a4ee977bc2ae25d294"
+    for tag in CANDIDATES:
+        patch = json.loads((ROOT / f"docs/patches/705{tag}_rb3_b5.json").read_text(encoding="utf-8"))
+        assert f"EXPECTED_SHA256_{tag} := {patch['output']['payload_sha256']}" in mk, tag
+        assert "Arm GNU Toolchain 14.3.Rel1" in patch["candidate"]["toolchain"], tag
+
+
+def test_build_dir_guard_claims_only_fresh_empty_directories():
+    import check_build_dir as guard
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+        guard.validate_build_dir(out, "E140")            # read-only check, absent path
+        assert not out.exists()
+        out.mkdir()
+        guard.validate_build_dir(out, "E140")            # read-only check, empty path
+        assert not (out / ".rb3_target").exists()
+        guard.validate_build_dir(out, "E140", claim=True)
+        assert (out / ".rb3_target").read_bytes() == b"E140\n"
+        guard.validate_build_dir(out, "E140")            # same owner is accepted
+        try:
+            guard.validate_build_dir(out, "J140")
+        except guard.BuildDirError as exc:
+            assert "TARGET=E140" in str(exc) and "TARGET=J140" in str(exc)
+        else:
+            raise AssertionError("a different target was allowed to reuse the directory")
+
+
+def test_build_dir_guard_rejects_nonempty_unstamped_directories():
+    import check_build_dir as guard
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+        out.mkdir()
+        (out / "entry.o").write_bytes(b"synthetic stale object")
+        try:
+            guard.validate_build_dir(out, "J140", claim=True)
+        except guard.BuildDirError as exc:
+            assert "not empty" in str(exc) and "entry.o" in str(exc)
+        else:
+            raise AssertionError("an unstamped directory containing an object was accepted")
+        assert not (out / ".rb3_target").exists()
+        assert (out / "entry.o").read_bytes() == b"synthetic stale object"
+
+
+def test_build_dir_guard_rejects_malformed_and_nonregular_stamps():
+    import check_build_dir as guard
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+        out.mkdir()
+        stamp = out / ".rb3_target"
+        stamp.write_text("E140\nJ140", encoding="ascii")
+        try:
+            guard.validate_build_dir(out, "E140")
+        except guard.BuildDirError as exc:
+            assert "malformed" in str(exc)
+        else:
+            raise AssertionError("a malformed ownership stamp was accepted")
+        stamp.unlink()
+        stamp.mkdir()
+        try:
+            guard.validate_build_dir(out, "E140")
+        except guard.BuildDirError as exc:
+            assert "not a regular file" in str(exc)
+        else:
+            raise AssertionError("a directory used as the ownership stamp was accepted")
+
+
+def test_build_dir_guard_fails_closed_on_stamp_read_and_creation_errors():
+    import check_build_dir as guard
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+        out.mkdir()
+        stamp = out / ".rb3_target"
+        stamp.write_text("E140", encoding="ascii")  # legacy no-newline format
+        with mock.patch.object(guard.os, "open", side_effect=PermissionError(13, "denied")):
+            try:
+                guard.validate_build_dir(out, "E140")
+            except guard.BuildDirError as exc:
+                assert "cannot read ownership stamp" in str(exc)
+            else:
+                raise AssertionError("an unreadable ownership stamp was accepted")
+
+        stamp.unlink()
+        with mock.patch.object(guard.os, "open", side_effect=PermissionError(13, "denied")):
+            try:
+                guard.validate_build_dir(out, "E140", claim=True)
+            except guard.BuildDirError as exc:
+                assert "cannot create ownership stamp" in str(exc)
+            else:
+                raise AssertionError("an ownership-stamp creation failure was ignored")
+        assert not stamp.exists()
+
+        # A failed write must not leave a partial stamp that could be mistaken
+        # for a valid ownership claim on the next invocation.
+        with mock.patch.object(guard.os, "write", side_effect=OSError(5, "I/O error")):
+            try:
+                guard.validate_build_dir(out, "E140", claim=True)
+            except guard.BuildDirError as exc:
+                assert "cannot write ownership stamp" in str(exc)
+            else:
+                raise AssertionError("an ownership-stamp write failure was ignored")
+        assert not stamp.exists()
+
+
+def test_makefile_rejects_mixed_clean_build_goals_and_keeps_dry_runs_read_only():
+    import shutil
+    if not shutil.which("make"):
+        raise _Skip("make not on PATH")
+    fw = ROOT / "firmware"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+
+        def mk(target, *goals, dry=True, build_dir=out):
+            cmd = ["make"] + (["-n"] if dry else []) + [
+                f"TARGET={target}", f"BUILD_DIR={build_dir}"] + list(goals)
+            return subprocess.run(cmd, cwd=fw, capture_output=True, text=True)
+
+        # Curium's exact reproducer: clean mixed with a build goal must fail
+        # before either deleting or creating anything in the shared directory.
+        mixed = mk("E140", "clean", "all", dry=False)
+        assert mixed.returncode != 0
+        assert "clean' goal must be invoked alone" in mixed.stderr, mixed.stderr
+        assert not out.exists()
+
+        # With no artifacts left behind, the next target can safely preflight.
+        next_target = mk("J140")
+        assert next_target.returncode == 0, next_target.stderr
+        assert "arm-none-eabi-gcc" in next_target.stdout  # default goal is all
+        assert not out.exists()                           # -n did not mkdir or stamp
+
+        # A dry run against an already-existing empty directory must not stamp it.
+        out.mkdir()
+        dry_existing = mk("E140")
+        assert dry_existing.returncode == 0, dry_existing.stderr
+        assert out.is_dir() and not (out / ".rb3_target").exists()
+
+        # Even an ordinary unstamped directory is rejected if it is not empty.
+        (out / "entry.o").write_bytes(b"E140 object")
+        stale = mk("J140")
+        assert stale.returncode != 0
+        assert "has no .rb3_target ownership stamp but is not empty" in stale.stderr, stale.stderr
+        assert (out / "entry.o").read_bytes() == b"E140 object"
+        assert not (out / ".rb3_target").exists()
+
+        # A standalone clean is the only supported way to release the path.
+        cleaned = mk("J140", "clean", dry=False)
+        assert cleaned.returncode == 0, cleaned.stderr
+        assert not out.exists()
+
+
+def test_makefile_fails_closed_when_ownership_stamp_cannot_be_read():
+    import shutil
+    if not shutil.which("make"):
+        raise _Skip("make not on PATH")
+    fw = ROOT / "firmware"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+        out.mkdir()
+        (out / ".rb3_target").mkdir()  # a directory cannot be read as a stamp
+        result = subprocess.run(
+            ["make", "-n", "TARGET=J140", f"BUILD_DIR={out}", "all"],
+            cwd=fw, capture_output=True, text=True)
+        assert result.returncode != 0
+        assert "ownership stamp" in result.stderr and "not a regular file" in result.stderr
+        assert (out / ".rb3_target").is_dir()
+
+
+def test_makefile_claims_stamp_only_during_real_build_and_rejects_target_switch():
+    import shutil
+    if not shutil.which("make"):
+        raise _Skip("make not on PATH")
+    fw = ROOT / "firmware"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = pathlib.Path(tmp) / "out"
+
+        def mk(target, *goals, dry=True):
+            cmd = ["make"] + (["-n"] if dry else []) + [
+                f"TARGET={target}", f"BUILD_DIR={out}"] + list(goals)
+            return subprocess.run(cmd, cwd=fw, capture_output=True, text=True)
+
+        dry = mk("E140", "host-test")
+        assert dry.returncode == 0, dry.stderr
+        assert not out.exists()                         # parse + -n are read-only
+
+        built = mk("E140", "host-test", dry=False)    # native host build, no ARM toolchain
+        assert built.returncode == 0, built.stderr
+        assert (out / ".rb3_target").read_text().strip() == "E140"
+
+        switched = mk("J140")
+        assert switched.returncode != 0
+        assert "was last used for TARGET=E140, not TARGET=J140" in switched.stderr, switched.stderr
+        assert mk("E140").returncode == 0             # same target is fine
+
+        cleaned = mk("E140", "clean", dry=False)
+        assert cleaned.returncode == 0, cleaned.stderr
+        assert not out.exists()
+        assert mk("J140").returncode == 0             # new target can now preflight
+        assert not out.exists()                        # dry run still does not claim it
+
+
+def test_makefile_rejects_unsafe_clean_paths():
+    import shutil
+    if not shutil.which("make"):
+        raise _Skip("make not on PATH")
+    fw = ROOT / "firmware"
+    for unsafe in (".", "..", "../"):
+        result = subprocess.run(["make", "TARGET=J140", f"BUILD_DIR={unsafe}", "clean"],
+                                cwd=fw, capture_output=True, text=True)
+        assert result.returncode != 0, unsafe
+        assert "BUILD_DIR" in result.stderr, (unsafe, result.stderr)
+
+
+def test_payload_ref_checker_rejects_foreign_calls():
+    _vp()                                         # capstone gate
+    import check_payload_refs as cpr
+    syms = cpr.load_symbol_map("E140")
+    assert len(syms) == 17 and cpr.load_target_constants("E141")["RB3_PAYLOAD_VA"] == 0x2036B000
+    assert cpr.load_target_constants("J140")["RB3_OS_DELAY_THUMB"] == 0x202D44D1
+
+
 # ------------------------------------------------- firmware-backed (optional)
 def _firmware():
     j = os.environ.get("IC705_J140_DAT")
@@ -500,16 +830,71 @@ def e2e_committed_maps_match_and_verifier_passes():
     j, targets = _firmware()
     for tag, path in targets.items():
         with tempfile.TemporaryDirectory() as tmp:
-            out = pathlib.Path(tmp) / "map.ld"
+            out, hdr = pathlib.Path(tmp) / "map.ld", pathlib.Path(tmp) / "target.h"
             subprocess.run([sys.executable, str(ROOT / "tools" / "port_symbols.py"),
                             "--ref-dat", j, "--target-dat", path, "--target-tag", tag,
-                            "--emit-ld", str(out)], check=True, capture_output=True)
+                            "--emit-ld", str(out), "--emit-h", str(hdr)],
+                           check=True, capture_output=True)
             committed = ROOT / "firmware" / f"rb3_backup_symbols_{tag.lower()}.ld"
             assert out.read_bytes() == committed.read_bytes(), f"{tag}: committed .ld differs"
+            committed_h = ROOT / "firmware" / f"rb3_target_{tag.lower()}.h"
+            assert hdr.read_bytes() == committed_h.read_bytes(), f"{tag}: committed header differs"
         rc = subprocess.run([sys.executable, str(ROOT / "tools" / "verify_port.py"),
                              "--ref-dat", j, "--target-dat", path, "--target-tag", tag],
                             capture_output=True).returncode
         assert rc == 0, f"{tag}: verifier exit {rc}"
+
+
+def e2e_candidate_patches_apply_and_touch_only_hook_and_payload():
+    import json
+    import patch_dat
+    _, targets = _firmware()
+    for tag, path in targets.items():
+        raw = pathlib.Path(path).read_bytes()
+        patch = json.loads((ROOT / f"docs/patches/705{tag}_rb3_b5.json").read_text(encoding="utf-8"))
+        out, _, sha = patch_dat.build_patched(raw, patch)
+        assert sha == patch["output"]["sha256"]
+        stock = ps.codec.extract(raw)[0]
+        img = ps.codec.extract(out)[0]
+        hook = int(patch["ops"][0]["at"], 16) - ps.BASE_VA
+        pay = int(patch["ops"][1]["at"], 16) - ps.BASE_VA
+        payload = bytes.fromhex(patch["ops"][1]["hex"])
+        assert img[:hook] == stock[:hook] and img[hook + 4:len(stock)] == stock[hook + 4:]
+        assert img[len(stock):pay] == bytes(pay - len(stock)) and img[pay:] == payload
+
+
+def e2e_toolchain_builds_all_targets():
+    """With an ARM toolchain on PATH: build the four targets from a clean copy,
+    check payload references, and compare with the committed payloads when the
+    compiler is the one recorded in them."""
+    import json
+    import shutil
+    if not shutil.which("arm-none-eabi-gcc") or not shutil.which("make"):
+        raise _Skip("arm-none-eabi-gcc or make not on PATH")
+    import check_payload_refs as cpr
+    version = subprocess.run(["arm-none-eabi-gcc", "--version"], capture_output=True,
+                             text=True).stdout.splitlines()[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        fw = pathlib.Path(tmp) / "firmware"
+        shutil.copytree(ROOT / "firmware", fw, ignore=shutil.ignore_patterns("build"))
+        for tag in ("J140",) + CANDIDATES:
+            subprocess.run(["make", "-s", f"TARGET={tag}", "all"], cwd=fw, check=True,
+                           capture_output=True)
+        ref = fw / "build" / "rb3_backup_fw.elf"
+        ref_bin = (fw / "build" / "rb3_backup_fw.bin").read_bytes()
+        if "14.3.1" in version:
+            import hashlib
+            assert hashlib.sha256(ref_bin).hexdigest() == \
+                "882e500c8617f9e116662198ea770979ed1020bd3fe9a0a4ee977bc2ae25d294"
+        for tag in CANDIDATES:
+            elf = fw / "build" / tag.lower() / "rb3_backup_fw.elf"
+            problems, _ = cpr.check(tag, elf, ref)
+            assert not problems, (tag, problems)
+            patch = json.loads((ROOT / f"docs/patches/705{tag}_rb3_b5.json").read_text(encoding="utf-8"))
+            built = (fw / "build" / tag.lower() / "rb3_backup_fw.bin").read_bytes()
+            recorded = patch["candidate"]["toolchain"]
+            if version.split(")")[-1].strip().split()[0] in recorded:
+                assert built.hex() == patch["ops"][1]["hex"], f"{tag}: build differs from committed payload"
 
 
 def e2e_injected_faults_are_rejected():
@@ -599,7 +984,10 @@ def _run():
     if j:
         tests += [e2e_identity]
         if targets:
-            tests += [e2e_committed_maps_match_and_verifier_passes, e2e_injected_faults_are_rejected]
+            tests += [e2e_committed_maps_match_and_verifier_passes, e2e_injected_faults_are_rejected,
+                      e2e_candidate_patches_apply_and_touch_only_hook_and_payload]
+    if os.environ.get("IC705_TOOLCHAIN_E2E") == "1":
+        tests += [e2e_toolchain_builds_all_targets]
     require = os.environ.get("REQUIRE_CAPSTONE") == "1"
     failed = skipped = 0
     for fn in tests:

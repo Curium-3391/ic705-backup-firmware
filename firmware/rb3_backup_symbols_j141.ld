@@ -38,3 +38,23 @@ PROVIDE(j141_t28_fw_scan_0x3d = 0x2006c6c4);  /* win=24B skip=0 shift=+40 */
 /* PAYLOAD_VA candidate = 0x2036a000 (image end 0x20369e60); same as rb3_backup.ld RB3_CODE ORIGIN. */
 ASSERT(ORIGIN(RB3_CODE) >= 0x2036a000 && ADDR(.text) >= 0x2036a000,
        "J141: RB3_CODE/.text below 0x2036a000 would overwrite the stock image");
+
+/* Build aliases: the HAL and rb3_backup_entry.S call the stock functions by
+   their J140 contract names; a TARGET build binds them to this map. */
+PROVIDE(j140_grp_fs_open      = j141_grp_fs_open);
+PROVIDE(j140_grp_fs_close     = j141_grp_fs_close);
+PROVIDE(j140_grp_fs_read      = j141_grp_fs_read);
+PROVIDE(j140_grp_fs_write     = j141_grp_fs_write);
+PROVIDE(j140_grp_fs_sync_all  = j141_grp_fs_sync_all);
+PROVIDE(j140_grp_fs_unmount   = j141_grp_fs_unmount);
+PROVIDE(j140_grp_fs_wait_raw  = j141_grp_fs_wait_raw);
+PROVIDE(j140_t28_sync_wait    = j141_t28_sync_wait);
+PROVIDE(j140_l2c_clean_pa     = j141_l2c_clean_pa);
+PROVIDE(j140_delay_us         = j141_delay_us);
+PROVIDE(j140_riic0_eeprom_read = j141_riic0_eeprom_read);
+PROVIDE(j140_wlan_flash_reset = j141_wlan_flash_reset);
+PROVIDE(j140_wlan_bus_acquire = j141_wlan_bus_acquire);
+PROVIDE(j140_rspi2_tx_rx      = j141_rspi2_tx_rx);
+PROVIDE(j140_ic553_bus_acquire = j141_ic553_bus_acquire);
+PROVIDE(j140_rspi4_tx_rx      = j141_rspi4_tx_rx);
+PROVIDE(j140_t28_fw_scan_0x3d = j141_t28_fw_scan_0x3d);
