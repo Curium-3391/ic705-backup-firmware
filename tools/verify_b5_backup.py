@@ -21,8 +21,10 @@ def verify(directory):
         if line.strip() and not line.startswith("#"):
             digest, name = line.split()
             sums[name] = digest
-    if manifest.get("build_id") != "RB3-DEDICATED-BACKUP-FINAL-J140-V5":
+    if manifest.get("build_id") not in analyze_b5_progress.KNOWN_BUILD_IDS:
         errors.append("Manifest is not V5")
+    candidate = manifest.get("build_id") in analyze_b5_progress.KNOWN_BUILD_IDS - {
+        "RB3-DEDICATED-BACKUP-FINAL-J140-V5"}
     if receipt.get("build_id") != manifest.get("build_id"):
         errors.append("Receipt version mismatch")
     if not manifest.get("stage1_native_ok") or not manifest.get("stage2_sd_ok"):
@@ -71,7 +73,10 @@ def verify(directory):
         errors.append("Unexpected WLAN JEDEC on this radio")
     if manifest["targets"]["IC553"].get("passed") and manifest["targets"]["IC553"].get("jedec") != "9D6015":
         errors.append("Unexpected IC553 JEDEC")
-    return {"overall_ok":not errors, "errors":errors, "files":files,
+    result_note = ({"candidate_build": True,
+                    "candidate_note": f"{manifest['build_id']} is a G1-G7 candidate build, not hardware verified"}
+                   if candidate else {})
+    return {"overall_ok":not errors, "errors":errors, "files":files, **result_note,
             "note":"Backup integrity and final sync/unmount receipt checked; physical power-key shutdown still requires operator observation."}
 
 

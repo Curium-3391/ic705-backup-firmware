@@ -59,6 +59,6 @@ In addition to the 17 functions above, verify these target-specific addresses in
 ## 4. Submitting a Regional Port PR
 
 1. Add a new symbol script (e.g. `firmware/rb3_backup_symbols_e140.ld`) and target HAL config without breaking the verified J140 build.
-2. Generate the clean-room patch JSON using `tools/generate_patch_json.py` against your own local unmodified official `.dat` (never commit the `.dat`!).
+2. Generate the clean-room patch JSON using `tools/generate_patch_json.py` against your own local unmodified official `.dat` (never commit the `.dat`!). J141, E140 and E141 already follow this path: `tools/port_symbols.py --emit-ld --emit-h` writes the map and `firmware/rb3_target_<tag>.h`, `make -C firmware TARGET=<tag>` builds against them, and `generate_patch_json.py --target-tag <tag>` refuses to write unless the resolver, the headers and `tools/check_payload_refs.py` all agree.
 3. Add an entry to `docs/patches/index.json` with `"hardware_verified": false` until full G1–G7 hardware testing is documented.
 4. Run all checks (`tests/check_clean_room.py`, `tests/test_python_tools.py`, `tests/test_js_patcher.mjs`) and open a PR using the repository PR checklist.

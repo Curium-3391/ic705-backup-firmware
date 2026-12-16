@@ -1,0 +1,41 @@
+name: ARM GNU 14.3.Rel1 exact rebuilds
+
+on:
+  push:
+    branches: ["port/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm-gnu-14-3-rel1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v7.0.1
+
+      - name: Install official GNU ARM 14.3.Rel1 release
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          url='https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/14.3.rel1/binrel/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi.tar.xz'
+          curl --fail --location --retry 4 --connect-timeout 30 -o "$RUNNER_TEMP/arm-toolchain.tar.xz" "$url"
+          mkdir -p "$RUNNER_TEMP/gnu-arm"
+          tar -xJf "$RUNNER_TEMP/arm-toolchain.tar.xz" -C "$RUNNER_TEMP/gnu-arm"
+          bin="$(find "$RUNNER_TEMP/gnu-arm" -type f -name arm-none-eabi-gcc -print -quit)"
+          test -n "$bin"
+          printf '%s\n' "$(dirname "$bin")" >> "$GITHUB_PATH"
+
+      - name: GNU compiler version and actual four-target build, exact hashes, ownership guard
+        shell: bash
+        run: |
+          bash tests/run_arm_gnu_build.sh
+
+      - name: Retain diagnostic logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          find firmware/build -maxdepth 3 -type f -name '*.ld' -o -name '.rb3_target' 2>/dev/null | sort || true
