@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>IC-705 Export 1.41 | Offline backup firmware patcher</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#142d39;font:16px/1.65 system-ui,sans-serif}
+main{max-width:800px;margin:auto;padding:32px 18px}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(24px,4vw,34px)}
+h2{font-size:19px}header{color:#006561;font-weight:650;letter-spacing:.07em}
+section{background:white;padding:22px;margin:18px 0;border:1px solid #ccd8db;border-radius:12px}
+aside{padding:14px 18px;border-left:4px solid #ae5211;background:#fff0d8;color:#73340a}
+button,select,input::file-selector-button{padding:9px 14px;border:1px solid #96acb5;border-radius:7px;
+background:white;color:inherit;font:inherit;cursor:pointer;margin:5px 4px 5px 0}
+button:disabled,input:disabled{opacity:.5;cursor:default}button:not(:disabled):hover{border-color:#006561}
+#build{background:#006561;color:white;border-color:#006561}input[type=file],select{max-width:100%}
+label{display:block;margin:12px 0}input[type=checkbox]{width:17px;height:17px;vertical-align:middle;accent-color:#006561}
+small,details{color:#45606b}code,pre{font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+code{color:#075550}details{margin-top:12px}summary{cursor:pointer}progress{width:100%;accent-color:#006561}
+#status{margin-top:10px;font-weight:600;overflow-wrap:anywhere}#status[data-error=true]{color:#ae3108}
+</style>
+<main>
+<header>IC-705 / EXPORT 1.41 / B5.1</header>
+<h1>Offline backup firmware patcher</h1>
+<aside><b>Experimental build. Hardware qualification is incomplete.</b><br>
+One radio completed a backup. Recovery and rollback remain unverified. Installing the update writes internal flash and may prevent the radio from starting. The IC704 dump captures the system after installation. Proceed only with a tested, independent recovery method.</aside>
+<section>
+<h2>1. Select the original firmware</h2>
+<p>Select the unmodified <code>705E141.dat</code> from the official archive. All processing stays in this browser. The patcher cannot detect the region of the radio.</p>
+<input id="file" type="file" accept=".dat" aria-label="Original firmware file">
+<details><summary>Expected SHA-256 hashes</summary>Original firmware<br><code id="inputHash"></code><br>Backup firmware<br><code id="outputHash"></code></details>
+</section>
+<section>
+<h2>2. Build and verify the backup firmware</h2>
+<p>The patch preserves the bootstrap in the input file. Store <code>705RB3B5.dat</code> in a separate E141 folder because other regions use the same filename. Use only matching official Export firmware for restoration.</p>
+<label><input id="accept" type="checkbox" disabled autocomplete="off"> I have confirmed the radio is an IC-705 Export model. I understand the risks, have a tested recovery method and will keep the backups private.</label>
+<button id="build" disabled>Build and download 705RB3B5.dat</button>
+<progress id="progress" hidden max="100" value="0"></progress>
+<div role="status" id="status">Select the original firmware file.</div>
+</section>
+<section>
+<h2>3. Choose a backup stage</h2>
+<aside><b>An armed trigger can start a backup at power-on.</b> Remove all triggers before installing firmware. Before a backup, remove update files and archive the previous run. Place only one new trigger in <code>/IC-705/</code>.</aside>
+<p>Opening Firmware Update again during the same boot will skip a completed run. The firmware marks the trigger <code>CONSUMED</code> before reading storage. Verify the files from each run to confirm success.</p>
+<select id="stage" aria-label="Backup stage">
+<option value="RB3_STG12.TRG">Self-test only</option>
+<option value="RB3_STG3_IC704.TRG">IC704 main flash only</option>
+<option value="RB3_FULL_BACKUP.TRG">All five devices with restart</option>
+</select>
+<button id="trigger" disabled>Download trigger</button>
+<p><small id="stageHint"></small></p>
+</section>
+<details><summary>Licenses and third-party notices</summary><pre>@@LICENSES@@</pre></details>
+</main>
+<script id="payload" type="application/json">@@PATCH_JSON@@</script>
+<script id="worker" type="text/plain">
+let raw, patch;
+self.onmessage = async ({data}) => {
+  try {
+    // A classic blob worker can import embedded modules even on file://.
+    const {buildPatched, sha256hex} = await import('@@PATCH_JS@@');
+    const {extract} = await import('@@CODEC_JS@@');
+    if (data.file) {
+      patch = data.patch;
+      raw = new Uint8Array(await data.file.arrayBuffer());
+      if (await sha256hex(raw) !== patch.input.sha256) throw Error('Hash mismatch. Select the unmodified 705E141.dat.');
+      postMessage({ready:true});
+      return;
+    }
+    let previous = -1;
+    const {out} = await buildPatched(raw, patch, (stage, fraction) => {
+      const percent = stage === 'compress' ? 5 + Math.floor(fraction * 85) : stage === 'seal' ? 91 : 0;
+      if (percent > previous) {
+        previous = percent;
+        postMessage({percent});
+      }
+    });
+    const before = extract(raw), after = extract(out);
+    if (out.length !== patch.output.size_bytes ||
+        await sha256hex(after.image) !== patch.output.main_sha256 ||
+        before.bootstrap.length !== 65536 || after.bootstrap.length !== 65536 ||
+        !before.bootstrap.every((b,i) => b === after.bootstrap[i])) {
+      throw Error('Application or bootstrap verification failed.');
+    }
+    postMessage({out:out.buffer}, [out.buffer]);
+  } catch (err) {
+    postMessage({error:err.message});
+  }
+};
+</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const patch = JSON.parse($('payload').textContent);
+$('inputHash').textContent = patch.input.sha256;
+$('outputHash').textContent = patch.output.sha256;
+const url = URL.createObjectURL(new Blob([$('worker').textContent], {type:'text/javascript'}));
+let current = null, ready = false, busy = false, built = false;
+function status(text, error = false) {
+  $('status').textContent = text;
+  $('status').dataset.error = error;
+  $('accept').disabled = !ready;
+  $('build').disabled = busy || !ready || !$('accept').checked;
+  $('trigger').disabled = busy || !built || !$('accept').checked;
+  $('progress').hidden = !busy;
+}
+function stop(message, error = false) {
+  current?.terminate();
+  current = null;
+  ready = busy = built = $('accept').checked = false;
+  $('stage').selectedIndex = 0;
+  updateHint();
+  status(message, error);
+}
+function save(name, bytes) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+$('file').onchange = () => {
+  stop('Checking the firmware file...');
+  const file = $('file').files[0];
+  if (!file) return stop('Select the original firmware file.');
+  if (file.size !== patch.input.size_bytes) return stop('Unexpected file size. Select the original 705E141.dat.', true);
+  try {
+    const w = current = new Worker(url);
+    w.onerror = () => { if (w === current) stop('Local verification could not start. Try a current version of Chrome or Edge.', true); };
+    w.onmessage = ({data}) => {
+      if (w !== current) return;
+      if (data.error) return stop(data.error, true);
+      if (data.ready) {
+        ready = true;
+        return status('IC-705 Export 1.41 detected. Review the risks before continuing.');
+      }
+      if (!busy || !$('accept').checked) return;
+      if (data.out) {
+        busy = false;
+        built = true;
+        save(patch.output.file, data.out);
+        status('Output verified. The bootstrap matches the input byte for byte. Start with the self-test.');
+      } else if ('percent' in data) $('progress').value = data.percent;
+    };
+    w.postMessage({file,patch});
+  } catch (err) { stop(err.message,true); }
+};
+$('accept').onchange = () => {
+  if (!$('accept').checked && busy) return stop('Build canceled. Select the original file again.');
+  status($('accept').checked ? 'Ready to build locally.' : 'Review the risks before continuing.');
+};
+$('build').onclick = () => {
+  if (!current || !ready || !$('accept').checked || busy) return;
+  busy = true;
+  built = false;
+  $('progress').value = 0;
+  status('Building and verifying the output...');
+  current.postMessage({build:true});
+};
+function updateHint() {
+  $('stageHint').textContent = [
+    'Start with the self-test. Check its records with verify_b5_backup.py and the --e141-stage selftest option.',
+    'After the self-test passes, run this stage separately. Use --e141-stage ic704 to verify the records and the 16 MiB image.',
+    'Run only after both earlier stages pass. Disable Wi-Fi and Bluetooth. Leave the card and power connected through the automatic restart. The next scan can export the receipt. You can open Firmware Update again without a new trigger. Check for event 95 and verify all five images.'
+  ][$('stage').selectedIndex];
+}
+$('stage').onchange = updateHint;
+$('trigger').onclick = () => {
+  if (ready && built && !busy && $('accept').checked) save($('stage').value, 'ARMED\r\n');
+};
+stop('Select the original firmware file.');
+</script>
+</html>

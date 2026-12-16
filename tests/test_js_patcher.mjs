@@ -5,16 +5,17 @@
  *   - docs/js/codec.js (autokey & Okumura LZSS round-trip)
  *   - docs/js/eeprom_tools.js (64-byte stripe bijection & SUM8 anchors)
  *   - docs/patches/index.json & 705J140_rb3_b5.json schema checks
- *   - Optional end-to-end real .dat build test when IC705_J140_DAT env var is set
- *     (proves browser JS produces byte-identical hardware-verified 705RB3B5.dat!)
+ *   - Optional offline round trips with IC705_J140_DAT or IC705_E141_DAT
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { md5hex } from '../docs/js/md5.js';
-import { autokeyEncode, autokeyDecode, lzssCompress, lzssDecompress } from '../docs/js/codec.js';
+import { autokeyEncode, autokeyDecode, lzssCompress, lzssDecompress, extract } from '../docs/js/codec.js';
 import { buildPatched, sha256hex } from '../docs/js/patch.js';
 import { reconstructLogicalFromPhysical, splitLogicalToPhysical, inspectLogicalAnchors } from '../docs/js/eeprom_tools.js';
 
@@ -79,4 +80,47 @@ if (datPath && fs.existsSync(datPath)) {
   console.log(`PASS (with real J140 .dat E2E): built byte-identical 705RB3B5.dat SHA-256=${sha256}`);
 } else {
   console.log('PASS (unit + synthetic + schema tests; set IC705_J140_DAT=/path/to/705J140.dat for E2E .dat test)');
+}
+
+// The E141 candidate stays outside the public release picker.
+const ex = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/patches/705E141_rb3_b5.json'), 'utf8'));
+assert.equal(ex.hardware_verified, false);
+assert.equal(ex.bootloader_modified, false);
+assert.equal(index.releases.some(r => r.input.file === ex.input.file), false);
+const privateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ic705-e141-'));
+try {
+  const html = path.join(privateDir, 'e141.html');
+  const generate = (...args) => spawnSync(process.execPath,
+    [path.join(ROOT, 'tools/build_e141_page.mjs'), ...args], {encoding: 'utf8'});
+  assert.notEqual(generate(html).status, 0);
+  assert(!fs.existsSync(html));
+  const result = generate('--allow-unverified-candidate', html);
+  assert.equal(result.status, 0, result.stderr);
+  const page = fs.readFileSync(html, 'utf8');
+  assert(!page.includes('@@'));
+  assert.match(page, /<html lang="en">/);
+  assert.match(page, /An armed trigger can start a backup at power-on/);
+  assert.match(page, /id="accept" type="checkbox" disabled/);
+  assert.match(page, /id="build" disabled/);
+  const embedded = JSON.parse(page.match(/type="application\/json">([^<]*)<\/script>/)[1]);
+  assert.deepEqual(embedded, ex);
+  assert.notEqual(generate('--allow-unverified-candidate', html).status, 0);
+} finally {
+  fs.rmSync(privateDir, {recursive: true});
+}
+if (process.env.IC705_E141_DAT) {
+  const raw = new Uint8Array(fs.readFileSync(process.env.IC705_E141_DAT));
+  const {out, sha256} = await buildPatched(raw, ex);
+  const original = extract(raw), result = extract(out);
+  assert.equal(out.length, raw.length);
+  assert.equal(await sha256hex(result.image), ex.output.main_sha256);
+  assert.equal(original.bootstrap.length, 65536);
+  assert.deepEqual(result.bootstrap, original.bootstrap);
+  assert.deepEqual(result.ctx.body.subarray(0x20a030), original.ctx.body.subarray(0x20a030));
+  assert.deepEqual(out.subarray(0, original.ctx.start), raw.subarray(0, original.ctx.start));
+  assert.deepEqual(out.subarray(original.ctx.digestAt + 16), raw.subarray(original.ctx.digestAt + 16));
+  await assert.rejects(buildPatched(raw, patch), {code: 'wrong_input'});
+  raw[raw.length - 1] ^= 1;
+  await assert.rejects(buildPatched(raw, ex), {code: 'wrong_input'});
+  console.log('PASS E141 round trip, bootstrap, other components and wrong input: ' + sha256);
 }

@@ -79,11 +79,20 @@ def _run_state_machine(target=None):
         assert prog["latest"]["event"] == 95 and prog["latest"]["post_restart"] is True
         tag = target or "J140"
         manifest = json.loads((sd / "RB3_session_manifest.json").read_text())
-        assert manifest["build_id"] == f"RB3-DEDICATED-BACKUP-FINAL-{tag}-V5"
+        revision = "V5.1" if tag == "E141" else "V5"
+        assert manifest["build_id"] == f"RB3-DEDICATED-BACKUP-FINAL-{tag}-{revision}"
         assert res.get("candidate_build", False) is (target is not None)
         selftest = (sd / "RB3_SELFTEST.TXT").read_text()
         region = "JP" if tag[0] == "J" else "EX"
         assert f"TARGET=IC-705-{region}-{tag}" in selftest, selftest
+        if tag == "E141":
+            assert "BUILD_ID=" + manifest["build_id"] in selftest
+            post = sd / "RB5_POST_RESTART.json"
+            data = json.loads(post.read_text())
+            for field, value in [("build_id", "RB3-DEDICATED-BACKUP-FINAL-E141-V5"),
+                                 ("requested_mask", 3), ("prior_log_status", -31)]:
+                post.write_text(json.dumps({**data, field: value}))
+                assert not verify_b5_backup.verify(sd)["overall_ok"], field
 
 
 def test_c_state_machine_and_verifiers() -> None:

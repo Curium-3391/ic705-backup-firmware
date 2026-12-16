@@ -28,7 +28,14 @@ jobs:
         run: python3 tests/check_clean_room.py
 
       - name: Run Python & C99 host state-machine tests
-        run: python3 tests/test_python_tools.py
+        run: |
+          python3 tests/test_python_tools.py
+          python3 tests/test_e141_verifier.py
+
+      - name: Exercise the E141 menu hook with synthetic services
+        run: |
+          python3 -m pip install "unicorn==2.1.4"
+          python3 tests/test_e141_arm.py
 
       - name: Install verifier dependency (capstone 5.x)
         run: python3 -m pip install "capstone>=5,<6"

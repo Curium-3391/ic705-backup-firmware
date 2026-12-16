@@ -6,6 +6,12 @@ An independent, clean-room open-source toolkit and client-side GitHub Pages web 
 >
 > Inspired by the clean-room client-side patching architecture of [`sq6emm/icom-custom-firmware`](https://github.com/sq6emm/icom-custom-firmware) ([live page](https://sq6emm.github.io/icom-custom-firmware/)).
 
+> **IC-705 Export 1.41** remains an experimental target. See the
+> [E141 offline patcher and staged verification](docs_technical/E141_QUALIFICATION.md).
+> An armed trigger can start a backup at power-on. Installation changes
+> internal flash, so the IC704 dump captures the state after installation.
+> The public patcher and quick start cover J140.
+
 ---
 
 ## Important Honest Disclosures

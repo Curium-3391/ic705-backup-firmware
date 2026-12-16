@@ -225,7 +225,7 @@ void rb5_progress(const rb3b_hal_t *hal, const char *prefix,
 }
 
 /* ==========================================================================
- * One-Shot Trigger Table & Armed/Consumed Helpers (Zero Boot Auto-Run!)
+ * One-shot trigger helpers. The stock scanner can run during startup.
  * ========================================================================== */
 typedef struct {
     const char *filename;
@@ -259,6 +259,19 @@ static int rb3b_trigger_is_armed(const rb3b_hal_t *hal, const char *path) {
         hal->nc_stream_buf[i] = 0u;
     }
     hal->cache_clean_range(hal->ctx, hal->nc_stream_buf, 32u);
+#ifdef RB3_TARGET_E141
+    /* Read one byte past the longest valid marker to detect trailing data.
+     * An opened but unreadable marker invalidates the whole selection. */
+    static const uint8_t armed[] = "ARMED\r\n";
+    int read_rc = hal->sd_read(hal->ctx, fd, hal->nc_stream_buf,
+                               sizeof(RB3B_CONSUMED_MARKER) + 1u, &nread);
+    if (hal->sd_close(hal->ctx, fd) != 0 || read_rc != 0) return -1;
+    if (nread == sizeof(RB3B_CONSUMED_MARKER) &&
+        rb3b_memeq(hal->nc_stream_buf, RB3B_CONSUMED_MARKER, nread)) return 0;
+    if (nread == sizeof(armed) - 1u &&
+        rb3b_memeq(hal->nc_stream_buf, armed, nread)) return 1;
+    return -1;
+#else
     (void)hal->sd_read(hal->ctx, fd, hal->nc_stream_buf, 8u, &nread);
     (void)hal->sd_close(hal->ctx, fd);
 
@@ -266,6 +279,7 @@ static int rb3b_trigger_is_armed(const rb3b_hal_t *hal, const char *path) {
         return 0; /* Already consumed on an earlier run */
     }
     return 1;
+#endif
 }
 
 static uint32_t rb3b_probe_user_triggers(const rb3b_hal_t *hal,
@@ -279,7 +293,15 @@ static uint32_t rb3b_probe_user_triggers(const rb3b_hal_t *hal,
 
     for (i = 0u; i < 8u; ++i) {
         rb3b_build_path(path, sizeof(path), dir_prefix, RB3B_TRIGGER_TABLE[i].filename);
-        if (rb3b_trigger_is_armed(hal, path)) {
+        int armed = rb3b_trigger_is_armed(hal, path);
+#ifdef RB3_TARGET_E141
+        /* Never silently combine a self-test with a second, disruptive run. */
+        if (armed < 0 || (armed && matched)) {
+            *out_matched_bits = 0u;
+            return 0u;
+        }
+#endif
+        if (armed) {
             matched |= (uint8_t)(1u << i);
             mask |= RB3B_TRIGGER_TABLE[i].mask;
         }
@@ -364,7 +386,11 @@ static rb3b_status_t rb3b_stage2_sd_selftest(const rb3b_hal_t *hal,
     static const char PAYLOAD[] =
         "RB3_BACKUP_FW_SELFTEST_OK\r\n"
         "TARGET=" RB3_TARGET_NAME "\r\n"
+#ifdef RB3_TARGET_E141
+        "BUILD_ID=" RB3_BUILD_ID "\r\n"
+#else
         "BUILD_ID=RB3-DEDICATED-BACKUP-FINAL-V5\r\n"
+#endif
         "MODE=READONLY-STORAGE-ZERO-WRITE-ONESHOT\r\n";
     char path[128];
     rb3b_status_t rc;

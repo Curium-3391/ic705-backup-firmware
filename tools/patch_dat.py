@@ -92,8 +92,8 @@ def unverified_refusal(patch: dict, allow_unverified: bool) -> str | None:
     if patch.get("hardware_verified") is True:
         return None
     if allow_unverified:
-        print("WARNING: building an UNVERIFIED candidate. It has never run on this firmware; "
-              "flash it only as part of documented G1-G7 verification with a tested recovery path.",
+        print("WARNING: building an UNVERIFIED candidate. Hardware qualification is incomplete. "
+              "Flash it only as part of documented G1-G7 verification with a tested recovery path.",
               file=sys.stderr)
         return None
     return (f"Refusing: {patch.get('id', 'this patch')} is not hardware verified "
@@ -108,7 +108,7 @@ def main() -> None:
     ap.add_argument("--output", "-o", type=Path, required=True, help="Output .dat path")
     ap.add_argument("--allow-unverified-candidate", action="store_true",
                     help="build a patch whose hardware_verified is false (G1-G7 testers only; "
-                         "the result has never run on that firmware)")
+                         "hardware qualification is incomplete)")
     args = ap.parse_args()
 
     patch = json.loads(args.patch.read_text(encoding="utf-8"))
