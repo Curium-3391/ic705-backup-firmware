@@ -7,7 +7,8 @@
  *
  * When no armed RB3_*.TRG exists on SD (or session already ran), this trampoline
  * restores {r4, lr} and tail-branches directly to j140_t28_fw_scan_0x3d (0x2006C69C),
- * preserving 100% stock arguments, registers, stack, return value, and updater UI.
+ * preserving the call return address, stack and callee-saved registers.
+ * The stock scan is a no-argument routine. r0-r3 are caller-saved.
  */
 #include "rb3_target.h"
     .syntax unified

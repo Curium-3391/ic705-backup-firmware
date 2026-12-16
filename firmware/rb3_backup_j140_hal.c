@@ -216,6 +216,10 @@ static int hal_sd_unmount(void *ctx) {
 static void rb4_session_hash(uint8_t digest[32]) {
     rb3b_sha256_ctx_t ctx;
     rb3b_sha256_init(&ctx);
+#ifdef RB3_TARGET_E141
+    /* Do not relabel retained data from a different build as an E141 receipt. */
+    rb3b_sha256_update(&ctx, (const uint8_t *)RB3_BUILD_ID, sizeof(RB3_BUILD_ID) - 1u);
+#endif
     rb3b_sha256_update(&ctx,(const uint8_t *)&g_rb3b_nc.session,sizeof(g_rb3b_nc.session));
     rb3b_sha256_final(&ctx,digest);
 }
@@ -336,6 +340,14 @@ int32_t rb3b_j140_entry_from_t28(void) {
     rb3b_hal_t hal;
     rb3b_status_t st;
 
+#ifdef RB3_TARGET_E141
+    /* E140 shares the Export App-ID. Check both anchors before using
+     * E141 file services, including the retained receipt export path. */
+    if (hal_check_j140_identity(0) != 0) {
+        return RB3B_ERR_SELFTEST_NATIVE;
+    }
+#endif
+
     /* Same-boot duplicate-execution guard: if already ran once this boot, pass straight to stock updater */
     if (g_rb3b_nc.latch_magic0 == RB3B_LATCH_MAGIC0 &&
         g_rb3b_nc.latch_magic1 == RB3B_LATCH_MAGIC1) {
@@ -389,6 +401,12 @@ int32_t rb3b_j140_entry_from_t28(void) {
                  * Do not consume a new trigger if the previous receipt failed. */
                 return RB5_ERR_COMPLETION_LOG;
             }
+#ifdef RB3_TARGET_E141
+            /* This menu entry belongs to the completed session. A second
+             * trigger must never overwrite the evidence we just exported. */
+            g_rb3b_nc.receipt_magic = 0u;
+            return 0;
+#endif
         }
         g_rb3b_nc.receipt_magic = 0u;
     }

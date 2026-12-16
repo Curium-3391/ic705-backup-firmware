@@ -514,7 +514,8 @@ def test_target_headers_match_symbol_maps_and_index():
         kf = ps.KNOWN_FIRMWARE[tag]
         assert h["RB3_TARGET_TAG"] == tag and h["RB3_APP_ID"] == kf["app_id16"]
         assert h["RB3_VERSION_ID"].endswith(kf["version"]) and len(h["RB3_VERSION_ID"]) == 16
-        assert h["RB3_BUILD_ID"] == f"RB3-DEDICATED-BACKUP-FINAL-{tag}-V5"
+        revision = "V5.1" if tag == "E141" else "V5"
+        assert h["RB3_BUILD_ID"] == f"RB3-DEDICATED-BACKUP-FINAL-{tag}-{revision}"
         u = next(u for u in index["unsupported_regions_seeking_contributors"]
                  if u["input"]["file"] == f"705{tag}.dat")
         cs = u["port_status"]["candidate_symbols"]
@@ -877,9 +878,13 @@ def e2e_toolchain_builds_all_targets():
     with tempfile.TemporaryDirectory() as tmp:
         fw = pathlib.Path(tmp) / "firmware"
         shutil.copytree(ROOT / "firmware", fw, ignore=shutil.ignore_patterns("build"))
+        # The Makefile checks build ownership via a sibling tools directory.
+        tools = fw.parent / "tools"
+        tools.mkdir()
+        shutil.copy2(ROOT / "tools/check_build_dir.py", tools)
         for tag in ("J140",) + CANDIDATES:
             subprocess.run(["make", "-s", f"TARGET={tag}", "all"], cwd=fw, check=True,
-                           capture_output=True)
+                           stdout=subprocess.PIPE)
         ref = fw / "build" / "rb3_backup_fw.elf"
         ref_bin = (fw / "build" / "rb3_backup_fw.bin").read_bytes()
         if "14.3.1" in version:

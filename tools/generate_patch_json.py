@@ -125,13 +125,15 @@ def generate_candidate(args) -> dict:
 
     region = REGION_NAMES[tag[0]]
     version = f"1.{tag[2:]}"
-    build_id = f"RB3-DEDICATED-BACKUP-FINAL-{tag}-V5"
+    build_id = ps.build_id(tag)
+    scope = ("E141 B5.1 with strict one-shot markers and build-bound receipts"
+             if tag == "E141" else "RB3 B5")
     return {
         "schema_version": 1,
         "id": f"rb3-b5-{tag.lower()}",
         "build_id": build_id,
         "description": f"CANDIDATE, NOT HARDWARE VERIFIED. IC-705 {region} v{version} read-only "
-                       f"5-chip backup firmware (RB3 B5) built from the same sources as the "
+                       f"5-chip backup firmware ({scope}) built from the same sources as the "
                        f"verified J140 build against the static {tag} symbol port. Do not flash "
                        f"before full G1-G7 verification on {tag} hardware.",
         "hardware_verified": False,

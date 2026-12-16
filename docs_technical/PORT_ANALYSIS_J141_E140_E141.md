@@ -1,10 +1,14 @@
 # Static Port Analysis: `705J141`, `705E140`, `705E141`
 
+> This document describes the upstream port. For the E141-specific changes
+> to trigger handling, receipts, and local testing, see the
+> [B5.1 qualification notes](E141_QUALIFICATION.md). The stock addresses
+> are unchanged.
+
 > **Status: static-analysis candidates — `hardware_verified: false`.**
-> These address maps are derived purely by cryptographic/structural analysis
-> of legally owned official `.dat` files. **No build using them has been
-> flashed or verified on real hardware.** Do not ship a `705RB3B5.dat` for
-> any of these targets until full G1–G7 on-device verification is documented.
+> The address maps come from static analysis of official `.dat` files.
+> The [E141 B5.1 field report](HARDWARE_VERIFICATION_STATUS.md) covers one
+> radio. Distribution still requires documented G1–G7 verification.
 
 All work is clean-room: inputs are decoded with the project's own
 `tools/ic_rza1_codec.py` (bit-identical to `docs/js/codec.js`); only hashes,
@@ -393,7 +397,6 @@ make -C firmware TARGET=E141
   `tools/verify_b5_backup.py` accepts the candidate build IDs and labels the
   result as a candidate build.
 
-Still open before any candidate can be flashed: G1–G7 on that firmware,
-including NCBUF survival across the watchdog reset, the WLAN and IC553 flash
-JEDEC IDs on that radio, acceptance of `705RB3B5.dat` by the Export updater,
+Qualification for each target covers G1–G7, including NCBUF retention
+across a watchdog reset, WLAN and IC553 JEDEC IDs, updater acceptance
 and a documented recovery path.

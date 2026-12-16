@@ -445,7 +445,7 @@ def emit_target_header(result: dict, tag: str) -> str:
         "",
         f'#define RB3_TARGET_TAG      "{tag}"',
         f'#define RB3_TARGET_NAME     "IC-705-{region}-{tag}"',
-        f'#define RB3_BUILD_ID        "RB3-DEDICATED-BACKUP-FINAL-{tag}-V5"',
+        f'#define RB3_BUILD_ID        "{build_id(tag)}"',
         f'#define RB3_APP_ID          "{app_id}"',
         f'#define RB3_VERSION_ID      "{version}"',
         f"#define RB3_OS_DELAY_THUMB  0x{od:08X}",
@@ -531,6 +531,11 @@ def blocking_failures(result):
     if not bad and result.get("warnings"):
         bad.extend(f"resolver warning: {w}" for w in result["warnings"])
     return bad
+
+
+def build_id(tag: str) -> str:
+    revision = "V5.1" if tag == "E141" else "V5"
+    return f"RB3-DEDICATED-BACKUP-FINAL-{tag}-{revision}"
 
 
 def main() -> None:

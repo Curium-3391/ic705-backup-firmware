@@ -13,6 +13,9 @@
 *.xz
 
 # Private radio backups
+/RB3_STG12/
+/RB3_STG3_IC704/
+/RB3_FULL_BACKUP/
 *IC704*.bin
 *IC705_EEPROM*.bin
 *IC706_EEPROM*.bin

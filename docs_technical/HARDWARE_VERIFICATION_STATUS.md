@@ -14,11 +14,26 @@ All seven lifecycle gates (G1–G7) were verified on a real **Japanese domestic 
 | **G6** | Stock Firmware Restoration | **Hardware Verified (JP J140)** | Official `705J140.dat` restored cleanly via stock SD Firmware Updater (no disassembly / no external programmer) |
 | **G7** | Third-Party Interoperability | **Hardware Verified (JP J140)** | Compatible third-party firmware (SQ6EMM) installed cleanly via stock SD Firmware Updater |
 
+## Export E141 B5.1 field report
+
+One E141 unit reportedly started a backup at power-on with an armed
+trigger. The self-test and IC704-only records both passed staged verification.
+The full run covered all five devices (mask 63), with matching file hashes,
+successful sync and unmount, and a retained event 95 receipt. The two IC704
+images matched byte for byte. The decoded E141 bootstrap, shared region and
+IC553 image matched the corresponding readbacks. The logical EEPROM passed
+both SUM8 checks and the stripe round trip.
+
+The records do not establish which scan exported the receipt. Independent
+verification of storage writes, stock restoration and interoperability
+remains pending. The candidate retains `hardware_verified: false`.
+
 ## What Has NOT Been Verified Yet (Community Help Needed)
 
 1. **Non-JP Regions (`705E140.dat` EU / Global / USA and other versions)**:
-   - **NOT yet supported or tested.** ARM application addresses differ between JP and Export/Global `.dat` releases. Do not attempt to bypass digest checks or flash JP firmware onto a non-JP radio.
-   - Contributions to map symbols and verify `705E140.dat` are warmly welcomed.
+   - The static candidate maps include Export 1.40 and 1.41. See the
+     [E141 qualification procedure](E141_QUALIFICATION.md) for test scope
+     and limitations. Never use a JP image on an Export radio.
 2. **Independent Multi-Unit JP Verification**:
    - Currently tested on a single JP IC-705 unit. Additional independent reports from JP IC-705 v1.40 owners are very welcome!
 3. **External Bare-Metal Disaster Recovery Write-Back**:
