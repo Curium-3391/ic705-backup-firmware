@@ -133,8 +133,12 @@ If SQ6EMM or community contributors are interested in merging or adapting this b
 
 ## Contributing & Regional Support
 
-Want to help verify on another JP IC-705, or port to **EU/Global/US (`705E140.dat`)** or future firmware versions?
-Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY_AND_PRIVACY.md`](SECURITY_AND_PRIVACY.md).
+Want to help verify on another JP IC-705, qualify the **J141, E140 and E141** candidate builds, or port to future firmware versions?
+Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY_AND_PRIVACY.md`](SECURITY_AND_PRIVACY.md). Hardware qualification for the three candidate targets is tracked in [#9](https://github.com/Curium-3391/ic705-backup-firmware/issues/9).
+
+## Contributors
+
+- **Benjamin ([F4FPR](https://github.com/F4FPR) / K5AW)** — Ported the stock ARM symbol mappings for J141, E140 and E141, implemented the candidate build and patch-generation tooling, strengthened fail-closed build-directory safeguards, and added exact four-target reproducibility CI with Arm GNU Toolchain 14.3.Rel1 and pinned workflow dependencies ([#7](https://github.com/Curium-3391/ic705-backup-firmware/pull/7), [#8](https://github.com/Curium-3391/ic705-backup-firmware/pull/8)). His contributions preserve the verified J140 artifacts while preparing the other targets for hardware qualification.
 
 ## Special Thanks & Acknowledgments
 
